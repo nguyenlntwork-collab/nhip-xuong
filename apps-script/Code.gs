@@ -14,8 +14,13 @@
  * Ảnh chụp được lưu vào thư mục Google Drive "Nhịp Xưởng - Ảnh", ô "Ảnh" chứa link.
  */
 var KEY = 'doi-ma-nay';
+var SHEET_ID = ''; // để trống nếu script mở từ Tiện ích mở rộng của Sheet; nếu tạo script riêng thì dán ID của Sheet vào đây
 var PHOTO_FOLDER = 'Nhịp Xưởng - Ảnh';
 var SHEETS = ['DungMay', 'SanLuong', 'Checklist', 'TheBatThuong', 'GoiBaoTri', 'XuLyThe'];
+
+function ss_() {
+  return SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet();
+}
 
 function json_(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
@@ -39,7 +44,7 @@ function doPost(e) {
   var data = JSON.parse(e.postData.contents);
   if (KEY && data.key !== KEY) return json_({ ok: false, error: 'Sai mã bảo mật' });
   var batches = data.batches || [data];
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = ss_();
   var lock = LockService.getScriptLock();
   lock.waitLock(25000);
   try {
@@ -82,7 +87,7 @@ function doGet(e) {
   if (KEY && p.key !== KEY) return json_({ ok: false, error: 'Sai mã bảo mật' });
   var days = Number(p.days || 0), since = '';
   if (days > 0) since = Utilities.formatDate(new Date(Date.now() - days * 86400000), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  var ss = SpreadsheetApp.getActiveSpreadsheet(), out = { ok: true };
+  var ss = ss_(), out = { ok: true };
   SHEETS.forEach(function (name) {
     var sh = ss.getSheetByName(name);
     if (!sh || sh.getLastRow() < 2) { out[name] = []; return; }
