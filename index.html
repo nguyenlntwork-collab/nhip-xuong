@@ -382,7 +382,7 @@ body[data-kind=desk] #nx-fab{bottom:20px;right:20px}
     document.getElementById('nx-screen-css').textContent = c.css;
     var desk = DESK.indexOf(name) >= 0;
     document.body.dataset.kind = desk ? 'desk' : 'phone';
-    document.getElementById('nx-demo').hidden = !desk;
+    document.getElementById('nx-demo').hidden = !desk || name === 'NhanSu';
     paint(); window.scrollTo(0, 0);
     if (inst.componentDidMount) inst.componentDidMount();
     document.getElementById('nx-fab').hidden = !desk;
