@@ -19,7 +19,7 @@ var SHEET_ID = '';
 var PHOTO_FOLDER = 'Nhịp Xưởng - Ảnh';
 var DATA_SHEETS = ['DungMay', 'SanLuong', 'Checklist', 'TheBatThuong', 'GoiBaoTri', 'XuLyThe'];
 var WORKER_SHEETS = ['DungMay', 'SanLuong', 'Checklist', 'TheBatThuong', 'GoiBaoTri', 'KiemTra'];
-var EMP_HEAD = ['Mã NV', 'Họ tên', 'Tổ', 'Ca', 'Chức danh', 'Vai trò', 'Trạng thái', 'Muối', 'Mật khẩu (băm)', 'Phải đổi mật khẩu', 'Cập nhật'];
+var EMP_HEAD = ['Mã NV', 'Họ tên', 'Tổ', 'Ca', 'Chức danh', 'Vai trò', 'Trạng thái', 'Muối', 'Mật khẩu (băm)', 'Phải đổi mật khẩu', 'Cập nhật', 'Hồ sơ'];
 var MAY_HEAD = ['Mã máy', 'Tên máy', 'Khu', 'Tốc độ lý tưởng (kg/phút)'];
 var SESSION_DAYS = 30;
 
@@ -36,10 +36,13 @@ function sheet_(name, head) {
   return sh;
 }
 function emps_() {
-  var sh = sheet_('NhanVien', EMP_HEAD), v = sh.getDataRange().getValues(), h = v.shift();
+  var sh = sheet_('NhanVien', EMP_HEAD);
+  if (sh.getLastColumn() < EMP_HEAD.length) sh.getRange(1, 1, 1, EMP_HEAD.length).setValues([EMP_HEAD]).setFontWeight('bold');
+  var v = sh.getDataRange().getValues(), h = v.shift();
   return v.map(function (r, i) { var o = { _row: i + 2 }; h.forEach(function (k, j) { o[k] = r[j]; }); return o; }).filter(function (o) { return o['Mã NV']; });
 }
-function pub_(e) { return { ma: String(e['Mã NV']), ten: e['Họ tên'], to: e['Tổ'], ca: e['Ca'], chucDanh: e['Chức danh'], vaiTro: e['Vai trò'] === 'quan_ly' ? 'quan_ly' : 'cong_nhan', trangThai: e['Trạng thái'] || 'Đang làm' }; }
+function pub_(e) { return { ma: String(e['Mã NV']), ten: e['Họ tên'], to: e['Tổ'], ca: e['Ca'], chucDanh: e['Chức danh'], vaiTro: e['Vai trò'] === 'quan_ly' ? 'quan_ly' : 'cong_nhan', trangThai: e['Trạng thái'] || 'Đang làm', hoSo: hoSo_(e) }; }
+function hoSo_(e) { try { return e['Hồ sơ'] ? JSON.parse(e['Hồ sơ']) : {}; } catch (x) { return {}; } }
 function machines_() {
   var sh = sheet_('May', MAY_HEAD);
   if (sh.getLastRow() < 2) {
@@ -182,10 +185,11 @@ function handle_(d) {
     if (cur) {
       shN.getRange(cur._row, 2, 1, 6).setValues([[u.ten, u.to || '', u.ca || '', u.chucDanh || '', role, u.trangThai || 'Đang làm']]);
       if (u.trangThai === 'Nghỉ việc') dropSessions_(String(u.ma));
+      if (d.hoSo) shN.getRange(cur._row, EMP_HEAD.length).setValue(JSON.stringify(d.hoSo));
     } else {
       if (!d.tempPass || String(d.tempPass).length < 6) return { ok: false, error: 'Nhân viên mới cần mật khẩu tạm từ 6 ký tự' };
       var s3 = Utilities.getUuid();
-      shN.appendRow([String(u.ma), u.ten, u.to || '', u.ca || '', u.chucDanh || '', role, u.trangThai || 'Đang làm', s3, hash_(s3, d.tempPass), 'Có', now_()]);
+      shN.appendRow([String(u.ma), u.ten, u.to || '', u.ca || '', u.chucDanh || '', role, u.trangThai || 'Đang làm', s3, hash_(s3, d.tempPass), 'Có', now_(), d.hoSo ? JSON.stringify(d.hoSo) : '']);
     }
     if (cur && d.tempPass) {
       if (String(d.tempPass).length < 6) return { ok: false, error: 'Mật khẩu tạm cần ít nhất 6 ký tự' };
