@@ -26,6 +26,12 @@ App web (PWA) ghi dừng máy, theo dõi OEE và TPM cho xưởng kéo sợi. C�
 
 Sửa `Code.gs` xong phải vào **Quản lý triển khai › Chỉnh sửa › Phiên bản mới** để giữ nguyên link.
 
+## Phiếu bảo trì, lịch PM và cảnh báo
+- **Phiếu công việc bảo trì** tự tạo khi công nhân gửi thẻ đỏ, bấm "Gọi bảo trì", hoặc khi một hạng mục PM đến hạn. Tổ bảo trì bấm **Nhận việc** rồi **Hoàn thành**; app tính thời gian chờ nhận và thời gian sửa.
+- **Lịch PM** (trang tính LichPM): chu kỳ, lần làm gần nhất, hạn. Hạng mục đánh dấu "ghép lúc đổi màu" sẽ hiện gợi ý trên màn "Máy đang dừng" khi máy dừng để đổi màu.
+- **Cảnh báo email**: thẻ đỏ, gọi bảo trì, checklist bất thường, máy dừng quá 30 phút, và báo cáo 7 giờ sáng (OEE hôm qua, top 3 lý do dừng, phiếu đang mở, PM đến hạn).
+- Bật một lần: trong Apps Script chọn hàm `caiDatTuDong` › **Chạy** › cấp quyền gửi email và chạy hẹn giờ. Sau đó **Quản lý triển khai › Chỉnh sửa › Phiên bản mới**.
+
 ## 3. Cài lên điện thoại
 - **Android (Chrome):** mở link app, bấm menu ⋮ › **Cài đặt ứng dụng** (hoặc **Thêm vào màn hình chính**).
 - **iPhone (Safari):** mở link app, bấm nút **Chia sẻ** › **Thêm vào MH chính**.

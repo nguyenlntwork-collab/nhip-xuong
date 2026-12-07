@@ -17,15 +17,19 @@
 var SETUP_KEY = 'doi-ma-nay';
 var SHEET_ID = '';
 var PHOTO_FOLDER = 'Nhịp Xưởng - Ảnh';
-var DATA_SHEETS = ['DungMay', 'SanLuong', 'Checklist', 'TheBatThuong', 'GoiBaoTri', 'XuLyThe'];
+var DATA_SHEETS = ['DungMay', 'SanLuong', 'Checklist', 'TheBatThuong', 'GoiBaoTri', 'XuLyThe', 'PhieuCongViec'];
 var WORKER_SHEETS = ['DungMay', 'SanLuong', 'Checklist', 'TheBatThuong', 'GoiBaoTri', 'KiemTra'];
 var EMP_HEAD = ['Mã NV', 'Họ tên', 'Tổ', 'Ca', 'Chức danh', 'Vai trò', 'Trạng thái', 'Muối', 'Mật khẩu (băm)', 'Phải đổi mật khẩu', 'Cập nhật', 'Hồ sơ'];
 var MAY_HEAD = ['Mã máy', 'Tên máy', 'Khu', 'Tốc độ lý tưởng (kg/phút)'];
 var SESSION_DAYS = 30;
+var TZ = 'Asia/Ho_Chi_Minh';
+var WO_HEAD = ['Mã phiếu', 'Nguồn', 'Máy', 'Cụm', 'Mô tả', 'Người báo', 'Giờ tạo', 'Trạng thái', 'Người nhận', 'Giờ nhận', 'Giờ xong', 'Chờ nhận (phút)', 'Sửa (phút)', 'Ghi chú xử lý', 'Mã nguồn'];
+var PM_HEAD = ['Mã PM', 'Máy', 'Cụm', 'Nội dung', 'Chu kỳ (ngày)', 'Lần làm gần nhất', 'Ghép lúc đổi màu', 'Người làm gần nhất'];
+var CFG_HEAD = ['Khóa', 'Giá trị'];
 
 function ss_() { return SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet(); }
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
-function now_() { return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'); }
+function now_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'); }
 function hash_(salt, pass) {
   var b = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + '|' + pass, Utilities.Charset.UTF_8);
   return b.map(function (x) { return ('0' + (x & 255).toString(16)).slice(-2); }).join('');
@@ -110,16 +114,129 @@ function writeRows_(name, rows) {
 }
 
 function readData_(days) {
-  var since = days > 0 ? Utilities.formatDate(new Date(Date.now() - days * 86400000), Session.getScriptTimeZone(), 'yyyy-MM-dd') : '';
+  var since = days > 0 ? Utilities.formatDate(new Date(Date.now() - days * 86400000), TZ, 'yyyy-MM-dd') : '';
   var ss = ss_(), out = { ok: true };
   DATA_SHEETS.forEach(function (name) {
     var sh = ss.getSheetByName(name);
     if (!sh || sh.getLastRow() < 2) { out[name] = []; return; }
     var v = sh.getDataRange().getValues(), h = v.shift();
-    out[name] = v.map(function (row) { var o = {}; h.forEach(function (k, i) { var x = row[i]; o[k] = x instanceof Date ? Utilities.formatDate(x, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss') : x; }); return o; })
-      .filter(function (o) { return !since || name === 'XuLyThe' || name === 'TheBatThuong' || String(o['Ngày'] || o['Thời điểm'] || '').slice(0, 10) >= since; });
+    out[name] = v.map(function (row) { var o = {}; h.forEach(function (k, i) { var x = row[i]; o[k] = x instanceof Date ? Utilities.formatDate(x, TZ, 'yyyy-MM-dd HH:mm:ss') : x; }); return o; })
+      .filter(function (o) { return !since || name === 'XuLyThe' || name === 'TheBatThuong' || name === 'PhieuCongViec' || String(o['Ngày'] || o['Thời điểm'] || '').slice(0, 10) >= since; });
   });
   return out;
+}
+
+/* ---------- bảng chung ---------- */
+function rows_(name, head) {
+  var sh = sheet_(name, head);
+  if (sh.getLastRow() < 2) return [];
+  var v = sh.getRange(1, 1, sh.getLastRow(), Math.max(sh.getLastColumn(), head.length)).getValues(), h = v.shift();
+  return v.map(function (r, i) { var o = { _row: i + 2 }; h.forEach(function (k, j) { var x = r[j]; o[k] = x instanceof Date ? Utilities.formatDate(x, TZ, 'yyyy-MM-dd HH:mm:ss') : x; }); return o; });
+}
+function setCells_(name, head, row, obj) {
+  var sh = sheet_(name, head);
+  Object.keys(obj).forEach(function (k) { var c = head.indexOf(k) + 1; if (c) sh.getRange(row, c).setNumberFormat('@').setValue(obj[k]); });
+}
+function cfgGet_(k, def) { var r = rows_('CaiDat', CFG_HEAD).filter(function (x) { return x['Khóa'] === k; })[0]; return r ? String(r['Giá trị']) : def; }
+function cfgSet_(k, v) { var r = rows_('CaiDat', CFG_HEAD).filter(function (x) { return x['Khóa'] === k; })[0]; if (r) setCells_('CaiDat', CFG_HEAD, r._row, { 'Giá trị': v }); else sheet_('CaiDat', CFG_HEAD).appendRow([k, v]); }
+function mins_(a, b) { var t1 = new Date(String(a).replace(' ', 'T') + '+07:00'), t2 = new Date(String(b).replace(' ', 'T') + '+07:00'); return Math.round((t2 - t1) / 6000) / 10; }
+function canMaint_(e) { return e['Vai trò'] === 'quan_ly' || e['Tổ'] === 'Tổ bảo trì'; }
+
+/* ---------- cảnh báo email ---------- */
+function alertTo_() { var v = cfgGet_('Email nhận cảnh báo', ''); return v || Session.getEffectiveUser().getEmail(); }
+function mail_(subject, lines) {
+  try {
+    if (cfgGet_('Bật cảnh báo email', 'Có') !== 'Có') return;
+    MailApp.sendEmail({ to: alertTo_(), subject: '[Nhịp Xưởng] ' + subject, body: lines.join('\n') + '\n\n— Gửi tự động từ app Nhịp Xưởng.' });
+  } catch (err) { audit_('he-thong', 'Không gửi được email: ' + err); }
+}
+
+/* ---------- phiếu công việc bảo trì ---------- */
+function newOrder_(src, may, cum, mota, nguoi, maNguon) {
+  if (maNguon && rows_('PhieuCongViec', WO_HEAD).some(function (o) { return o['Mã nguồn'] === maNguon && o['Trạng thái'] !== 'Xong'; })) return null;
+  var id = 'BT' + Utilities.formatDate(new Date(), TZ, 'yyMMddHHmmss') + Math.floor(Math.random() * 10);
+  var sh = sheet_('PhieuCongViec', WO_HEAD), r = sh.getLastRow() + 1;
+  sh.getRange(r, 1, 1, WO_HEAD.length).setNumberFormat('@').setValues([[id, src, may || '', cum || '', mota || '', nguoi || '', now_(), 'Mới', '', '', '', '', '', '', maNguon || '']]);
+  return id;
+}
+
+/* ---------- lịch bảo trì có kế hoạch ---------- */
+function pmSeed_() {
+  var sh = sheet_('LichPM', PM_HEAD);
+  if (sh.getLastRow() > 1) return;
+  var d = Utilities.formatDate(new Date(Date.now() - 3 * 86400000), TZ, 'yyyy-MM-dd'), rows = [];
+  ['Kéo sợi 1', 'Kéo sợi 2', 'Kéo sợi 3'].forEach(function (m, i) {
+    var k = 'KS' + (i + 1);
+    rows.push([k + '-LL', m, 'Lưới lọc', 'Thay lưới lọc, kiểm tra áp suất đầu đùn', 7, d, 'Có', '']);
+    rows.push([k + '-GN', m, 'Đùn', 'Kiểm tra, siết đầu dây vòng gia nhiệt', 30, d, 'Có', '']);
+    rows.push([k + '-CU', m, 'Cuộn', 'Vệ sinh cảm biến sức căng, bơm mỡ ổ bi', 14, d, 'Có', '']);
+    rows.push([k + '-KG', m, 'Kéo giãn', 'Kiểm tra bề mặt trục lô, bôi trơn', 30, d, 'Không', '']);
+    rows.push([k + '-LM', m, 'Làm mát', 'Vệ sinh vòi phun, xả cặn bể nước làm mát', 14, d, 'Có', '']);
+  });
+  sh.getRange(2, 1, rows.length, PM_HEAD.length).setNumberFormat('@').setValues(rows);
+}
+function pmList_() {
+  pmSeed_();
+  var today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  return rows_('LichPM', PM_HEAD).filter(function (p) { return p['Mã PM']; }).map(function (p) {
+    var last = String(p['Lần làm gần nhất']).slice(0, 10), cyc = Number(p['Chu kỳ (ngày)']) || 30;
+    var due = last ? Utilities.formatDate(new Date(new Date(last + 'T00:00:00+07:00').getTime() + cyc * 86400000), TZ, 'yyyy-MM-dd') : today;
+    var left = Math.round((new Date(due + 'T00:00:00+07:00') - new Date(today + 'T00:00:00+07:00')) / 86400000);
+    return { id: String(p['Mã PM']), may: p['Máy'], cum: p['Cụm'], noiDung: p['Nội dung'], chuKy: cyc, lanCuoi: last, denHan: due, conLai: left, ghepDoiMau: p['Ghép lúc đổi màu'] === 'Có', nguoi: p['Người làm gần nhất'] || '' };
+  });
+}
+
+/* ---------- việc chạy hẹn giờ ---------- */
+function kiemTraDinhKy() {
+  var now = new Date(), sent = JSON.parse(cfgGet_('Đã cảnh báo', '{}') || '{}'), changed = false;
+  // 1. máy dừng quá 30 phút chưa chạy lại
+  var last = {};
+  rows_('DungMay', ['Mã bản ghi']).forEach(function (r) { if (r['Sự kiện'] === 'Bắt đầu dừng' || r['Sự kiện'] === 'Chạy lại') last[r['Máy']] = r; });
+  Object.keys(last).forEach(function (m) {
+    var r = last[m]; if (r['Sự kiện'] !== 'Bắt đầu dừng' || sent[r['Mã bản ghi']]) return;
+    var t = new Date(String(r['Thời điểm']).replace(' ', 'T') + '+07:00');
+    if (now - t > 30 * 60000 && now - t < 24 * 3600000) {
+      mail_(m + ' đã dừng hơn 30 phút', ['Máy: ' + m, 'Bắt đầu dừng: ' + r['Thời điểm'], 'Nhóm tổn thất: ' + r['Nhóm tổn thất'], 'Lý do: ' + r['Lý do'], 'Người ghi: ' + r['Nhân viên'], 'Ghi chú: ' + (r['Ghi chú'] || '')]);
+      sent[r['Mã bản ghi']] = 1; changed = true;
+    }
+  });
+  // 2. PM đến hạn -> tạo phiếu
+  pmList_().forEach(function (p) { if (p.conLai <= 0) newOrder_('Lịch PM', p.may, p.cum, p.noiDung + ' (đến hạn ' + p.denHan + ')', 'Hệ thống', 'PM:' + p.id); });
+  if (changed) { var keep = {}; Object.keys(sent).slice(-300).forEach(function (k) { keep[k] = 1; }); cfgSet_('Đã cảnh báo', JSON.stringify(keep)); }
+}
+
+function baoCaoSang() {
+  var y = Utilities.formatDate(new Date(Date.now() - 86400000), TZ, 'yyyy-MM-dd');
+  var stops = rows_('DungMay', ['Mã bản ghi']).filter(function (r) { return r['Sự kiện'] === 'Chạy lại' && String(r['Thời điểm']).slice(0, 10) === y; });
+  var sl = rows_('SanLuong', ['Mã bản ghi']).filter(function (r) { return String(r['Ngày']).slice(0, 10) === y; });
+  var A_LOSS = ['Máy hỏng', 'Gá lắp và hiệu chỉnh', 'Chờ đợi', 'Không ổn định', 'Khác'], M = {};
+  sl.forEach(function (r) { var m = M[r['Máy']] = M[r['Máy']] || { pl: 0, dn: 0, out: 0, rej: 0, rate: 0 }; m.pl += Number(r['Thời gian ca (phút)']) - Number(r['Bảo trì có kế hoạch (phút)'] || 0); m.out += Number(r['Sản lượng (kg)']); m.rej += Number(r['Phế phẩm khởi động (kg)'] || 0) + Number(r['Phế phẩm (kg)'] || 0); m.rate = Number(r['Tốc độ lý tưởng (kg/phút)']) || m.rate; });
+  stops.forEach(function (r) { if (M[r['Máy']] && A_LOSS.indexOf(r['Nhóm tổn thất']) >= 0) M[r['Máy']].dn += Number(r['Thời gian dừng (phút)']) || 0; });
+  var pct = function (x) { return isFinite(x) ? (Math.round(x * 1000) / 10) + '%' : '—'; };
+  var lines = ['BÁO CÁO NGÀY ' + y, '', 'OEE từng máy (cần có sản lượng ca):'];
+  Object.keys(M).sort().forEach(function (k) { var m = M[k], op = m.pl - m.dn, A = op / m.pl, P = m.out / (m.rate * op), Q = (m.out - m.rej) / m.out; lines.push('  ' + k + ': OEE ' + pct(A * P * Q) + ' (A ' + pct(A) + ', P ' + pct(P) + ', Q ' + pct(Q) + ')'); });
+  if (!Object.keys(M).length) lines.push('  Chưa có máy nào ghi sản lượng hôm qua.');
+  var by = {}; stops.forEach(function (r) { by[r['Lý do']] = (by[r['Lý do']] || 0) + (Number(r['Thời gian dừng (phút)']) || 0); });
+  var top = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).slice(0, 3);
+  lines.push('', 'Tổng: ' + stops.length + ' lần dừng, ' + Math.round(stops.reduce(function (s, r) { return s + (Number(r['Thời gian dừng (phút)']) || 0); }, 0)) + ' phút.', 'Top 3 lý do dừng:');
+  top.forEach(function (k, i) { lines.push('  ' + (i + 1) + '. ' + k + ': ' + Math.round(by[k]) + ' phút'); });
+  if (!top.length) lines.push('  Không có lần dừng nào được đóng.');
+  var open = rows_('PhieuCongViec', WO_HEAD).filter(function (o) { return o['Mã phiếu'] && o['Trạng thái'] !== 'Xong'; });
+  lines.push('', 'Phiếu bảo trì đang mở: ' + open.length);
+  open.slice(0, 10).forEach(function (o) { lines.push('  ' + o['Mã phiếu'] + ' · ' + o['Máy'] + ' · ' + o['Cụm'] + ' · ' + o['Trạng thái'] + ' · ' + o['Mô tả']); });
+  var due = pmList_().filter(function (p) { return p.conLai <= 2; });
+  lines.push('', 'PM đến hạn trong 2 ngày: ' + due.length);
+  due.slice(0, 10).forEach(function (p) { lines.push('  ' + p.may + ' · ' + p.cum + ' · ' + p.noiDung + ' · hạn ' + p.denHan); });
+  mail_('Báo cáo ngày ' + y, lines);
+}
+
+/** Chạy hàm này MỘT LẦN trong trình chỉnh sửa (nút Chạy) để cấp quyền gửi email và tạo lịch tự chạy. */
+function caiDatTuDong() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (['kiemTraDinhKy', 'baoCaoSang'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('kiemTraDinhKy').timeBased().everyMinutes(15).create();
+  ScriptApp.newTrigger('baoCaoSang').timeBased().atHour(7).everyDays(1).inTimezone(TZ).create();
+  pmSeed_();
+  MailApp.sendEmail(alertTo_(), '[Nhịp Xưởng] Đã bật cảnh báo email', 'Cảnh báo máy dừng lâu, thẻ đỏ, gọi bảo trì, checklist bất thường và báo cáo 7 giờ sáng sẽ gửi về địa chỉ này.');
 }
 
 function handle_(d) {
@@ -170,11 +287,63 @@ function handle_(d) {
       // người ghi luôn lấy theo tài khoản đăng nhập, không theo dữ liệu máy gửi lên
       b.rows.forEach(function (r) { r['Nhân viên'] = me['Họ tên']; r['Mã NV'] = String(me['Mã NV']); });
       writeRows_(name, b.rows);
+      b.rows.forEach(function (r) {
+        if (name === 'TheBatThuong' && r['Loại thẻ'] === 'Thẻ đỏ') {
+          var id = newOrder_('Thẻ đỏ', r['Máy'], r['Cụm'], r['Mô tả'], me['Họ tên'], r['Mã bản ghi']);
+          if (id) mail_('Thẻ đỏ ' + r['Máy'] + ' · ' + r['Cụm'], ['Phiếu: ' + id, 'Máy: ' + r['Máy'], 'Cụm: ' + r['Cụm'], 'Mô tả: ' + (r['Mô tả'] || ''), 'Người báo: ' + me['Họ tên'] + ' (' + me['Mã NV'] + ')', r['Ảnh'] && String(r['Ảnh']).indexOf('http') === 0 ? 'Ảnh: ' + r['Ảnh'] : '']);
+        }
+        if (name === 'GoiBaoTri') {
+          var id2 = newOrder_('Gọi bảo trì', r['Máy'], '', r['Lý do'] || 'Gọi bảo trì khi máy dừng', me['Họ tên'], r['Mã bản ghi']);
+          if (id2) mail_('Gọi bảo trì: ' + r['Máy'], ['Phiếu: ' + id2, 'Máy: ' + r['Máy'], 'Lý do dừng: ' + (r['Lý do'] || ''), 'Người gọi: ' + me['Họ tên'] + ' (' + me['Mã NV'] + ')']);
+        }
+      });
+      if (name === 'Checklist') {
+        var ng = b.rows.filter(function (r) { return r['Kết quả'] !== 'Đạt'; });
+        if (ng.length) mail_('Checklist bất thường: ' + b.rows[0]['Máy'], ['Máy: ' + b.rows[0]['Máy'], 'Người kiểm: ' + me['Họ tên'], 'Hạng mục bất thường:'].concat(ng.map(function (r) { return '  · ' + r['Hạng mục'] + ' (' + r['Loại việc'] + ')'; })));
+      }
     });
     return { ok: true };
   }
 
+  if (a === 'pmDue') return { ok: true, pm: pmList_().filter(function (p) { return p.conLai <= 3; }) };
+
+  if (a === 'orders' || a === 'orderUpdate' || a === 'pmList' || a === 'pmDone') {
+    if (!canMaint_(me)) return { ok: false, error: 'Chỉ tổ bảo trì và quản lý dùng được chức năng này' };
+    if (a === 'orderUpdate') {
+      var o = rows_('PhieuCongViec', WO_HEAD).filter(function (x) { return x['Mã phiếu'] === d.id; })[0];
+      if (!o) return { ok: false, error: 'Không tìm thấy phiếu' };
+      if (d.step === 'nhan' && o['Trạng thái'] === 'Mới') setCells_('PhieuCongViec', WO_HEAD, o._row, { 'Trạng thái': 'Đang sửa', 'Người nhận': me['Họ tên'], 'Giờ nhận': now_(), 'Chờ nhận (phút)': String(mins_(o['Giờ tạo'], now_())) });
+      else if (d.step === 'xong' && o['Trạng thái'] !== 'Xong') {
+        var start = o['Giờ nhận'] || now_();
+        setCells_('PhieuCongViec', WO_HEAD, o._row, { 'Trạng thái': 'Xong', 'Người nhận': o['Người nhận'] || me['Họ tên'], 'Giờ nhận': start, 'Giờ xong': now_(), 'Sửa (phút)': String(mins_(start, now_())), 'Ghi chú xử lý': d.ghiChu || '' });
+        if (String(o['Mã nguồn']).indexOf('PM:') === 0) { var pm = rows_('LichPM', PM_HEAD).filter(function (x) { return 'PM:' + x['Mã PM'] === o['Mã nguồn']; })[0]; if (pm) setCells_('LichPM', PM_HEAD, pm._row, { 'Lần làm gần nhất': now_().slice(0, 10), 'Người làm gần nhất': me['Họ tên'] }); }
+        if (o['Nguồn'] === 'Thẻ đỏ' && o['Mã nguồn']) writeRows_('XuLyThe', [{ 'Mã bản ghi': 'x' + o['Mã phiếu'], 'Thời điểm': now_(), 'Nhân viên': me['Họ tên'], 'Mã NV': String(me['Mã NV']), 'Mã thẻ': o['Mã nguồn'], 'Máy': o['Máy'], 'Cụm': o['Cụm'] }]);
+      }
+    }
+    if (a === 'pmDone') {
+      var p2 = rows_('LichPM', PM_HEAD).filter(function (x) { return String(x['Mã PM']) === d.id; })[0];
+      if (!p2) return { ok: false, error: 'Không tìm thấy hạng mục PM' };
+      setCells_('LichPM', PM_HEAD, p2._row, { 'Lần làm gần nhất': now_().slice(0, 10), 'Người làm gần nhất': me['Họ tên'] });
+      rows_('PhieuCongViec', WO_HEAD).filter(function (x) { return x['Mã nguồn'] === 'PM:' + d.id && x['Trạng thái'] !== 'Xong'; }).forEach(function (x) { setCells_('PhieuCongViec', WO_HEAD, x._row, { 'Trạng thái': 'Xong', 'Người nhận': me['Họ tên'], 'Giờ xong': now_(), 'Ghi chú xử lý': d.ghiChu || 'Làm theo lịch PM' }); });
+      writeRows_('PMDaLam', [{ 'Mã bản ghi': 'pm' + Date.now(), 'Thời điểm': now_(), 'Nhân viên': me['Họ tên'], 'Mã NV': String(me['Mã NV']), 'Mã PM': d.id, 'Máy': p2['Máy'], 'Cụm': p2['Cụm'], 'Nội dung': p2['Nội dung'], 'Ghi chú': d.ghiChu || '' }]);
+    }
+    var since = Utilities.formatDate(new Date(Date.now() - 30 * 86400000), TZ, 'yyyy-MM-dd');
+    return { ok: true, orders: rows_('PhieuCongViec', WO_HEAD).filter(function (x) { return x['Mã phiếu'] && (x['Trạng thái'] !== 'Xong' || String(x['Giờ xong']).slice(0, 10) >= since); }).map(function (x) { delete x._row; return x; }).reverse(), pm: pmList_() };
+  }
+
   if (!mgr) return { ok: false, error: 'Chỉ quản lý mới dùng được chức năng này' };
+
+  if (a === 'alertCfg') {
+    if (d.set) { cfgSet_('Email nhận cảnh báo', String(d.email || '').trim()); cfgSet_('Bật cảnh báo email', d.on ? 'Có' : 'Không'); }
+    return { ok: true, email: cfgGet_('Email nhận cảnh báo', ''), defaultEmail: Session.getEffectiveUser().getEmail(), on: cfgGet_('Bật cảnh báo email', 'Có') === 'Có', triggers: ScriptApp.getProjectTriggers().length };
+  }
+  if (a === 'pmSave') {
+    var it = d.item || {}, list2 = rows_('LichPM', PM_HEAD), cur2 = list2.filter(function (x) { return String(x['Mã PM']) === String(it.id); })[0];
+    var row = [String(it.id), it.may, it.cum, it.noiDung, Number(it.chuKy) || 30, it.lanCuoi || '', it.ghepDoiMau ? 'Có' : 'Không', cur2 ? cur2['Người làm gần nhất'] : ''];
+    if (!it.id || !it.may || !it.noiDung) return { ok: false, error: 'Cần mã, máy và nội dung' };
+    if (cur2) sheet_('LichPM', PM_HEAD).getRange(cur2._row, 1, 1, PM_HEAD.length).setNumberFormat('@').setValues([row]); else sheet_('LichPM', PM_HEAD).appendRow(row);
+    return { ok: true, pm: pmList_() };
+  }
 
   if (a === 'data') return readData_(Number(d.days || 0));
   if (a === 'users') return { ok: true, users: emps_().map(pub_), machines: machines_() };
